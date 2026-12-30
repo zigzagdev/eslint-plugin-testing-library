@@ -36,6 +36,18 @@ ruleTester.run(rule.name, rule, {
       `,
 		})),
 		...ALL_TESTING_LIBRARIES_WITH_CLEANUP.map((lib) => ({
+			code: `
+        import * as utils from "${lib}"
+        utils.render()
+      `,
+		})),
+		{
+			code: `
+        import * as utils from "any-other-library"
+        utils.cleanup()
+      `,
+		},
+		...ALL_TESTING_LIBRARIES_WITH_CLEANUP.map((lib) => ({
 			code: `const { render, within } = require("${lib}")`,
 		})),
 		{
@@ -202,6 +214,64 @@ ruleTester.run(rule.name, rule, {
 				({
 					code: `
         import utils from "${lib}"
+        afterEach(utils.cleanup)
+      `,
+					errors: [
+						{
+							line: 3,
+							column: 25,
+							messageId: 'noManualCleanup',
+						},
+					],
+				}) as const
+		),
+		...ALL_TESTING_LIBRARIES_WITH_CLEANUP.map(
+			(lib) =>
+				({
+					code: `
+        import * as utils from "${lib}"
+        afterEach(() => utils.cleanup())
+      `,
+					errors: [
+						{
+							line: 3,
+							column: 31,
+							messageId: 'noManualCleanup',
+						},
+					],
+				}) as const
+		),
+		{
+			settings: {
+				'testing-library/utils-module': 'test-utils',
+			},
+			code: `
+        import * as utils from 'test-utils'
+        afterEach(() => utils.cleanup())
+      `,
+			errors: [{ line: 3, column: 31, messageId: 'noManualCleanup' }],
+		},
+		...ALL_TESTING_LIBRARIES_WITH_CLEANUP.map(
+			(lib) =>
+				({
+					code: `
+        import * as utils from "${lib}"
+        afterEach(utils.cleanup)
+      `,
+					errors: [
+						{
+							line: 3,
+							column: 25,
+							messageId: 'noManualCleanup',
+						},
+					],
+				}) as const
+		),
+		...ALL_TESTING_LIBRARIES_WITH_CLEANUP.map(
+			(lib) =>
+				({
+					code: `
+        import rtl, * as utils from "${lib}"
         afterEach(utils.cleanup)
       `,
 					errors: [
