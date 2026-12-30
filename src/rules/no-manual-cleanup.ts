@@ -6,6 +6,7 @@ import {
 	getVariableReferences,
 	isImportDeclaration,
 	isImportDefaultSpecifier,
+	isImportNamespaceSpecifier,
 	isImportSpecifier,
 	isMemberExpression,
 	isObjectPattern,
@@ -68,14 +69,20 @@ export default createTestingLibraryRule<Options, MessageIds>({
 		function reportCandidateModule(moduleNode: ImportModuleNode) {
 			if (isImportDeclaration(moduleNode)) {
 				// case: import utils from 'testing-library-module'
-				if (isImportDefaultSpecifier(moduleNode.specifiers[0])) {
-					const declaredVariables = getDeclaredVariables(
-						context,
-						moduleNode
-					)[0];
+				// case: import * as utils from 'testing-library-module'
+				for (const specifier of moduleNode.specifiers) {
+					if (
+						isImportDefaultSpecifier(specifier) ||
+						isImportNamespaceSpecifier(specifier)
+					) {
+						const declaredVariable = getDeclaredVariables(
+							context,
+							specifier
+						)[0];
 
-					if (declaredVariables) {
-						reportImportReferences(declaredVariables.references);
+						if (declaredVariable) {
+							reportImportReferences(declaredVariable.references);
+						}
 					}
 				}
 
