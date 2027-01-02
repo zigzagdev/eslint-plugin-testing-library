@@ -76,6 +76,26 @@ ruleTester.run(rule.name, rule, {
         const utils = render(<Component/>)
         utils.notAQuery(/hello/i)
     `,
+		`
+        import { screen } from '@testing-library/dom'
+        screen.getByText(new RegExp('hello'))
+    `,
+		`
+        import { screen } from '@testing-library/dom'
+        screen.getByText(new RegExp('hogg', 'i'))
+    `,
+		`
+        import { screen } from '@testing-library/dom'
+        screen.getByText(new RegExp('hello', flags))
+    `,
+		`
+        import { screen } from '@testing-library/dom'
+        screen.findByRole('button', {name: new RegExp('hello', 'im')})
+    `,
+		`
+        import { screen } from '@testing-library/dom'
+        screen.notAQuery(new RegExp('hello', 'g'))
+    `,
 
 		// issue #565
 		`
@@ -217,6 +237,51 @@ ruleTester.run(rule.name, rule, {
 			const anotherRegExp = /something/mi
 			expect(screen.getByText(countRegExp)).toBeInTheDocument()
 			expect(screen.getByAllText(anotherRegExp)).toBeInTheDocument()`,
+		},
+		{
+			code: `
+        import { screen } from '@testing-library/dom'
+        screen.getByText(new RegExp('hogg', 'g'))`,
+			errors: [
+				{
+					messageId: 'noGlobalRegExpFlagInQuery',
+					line: 3,
+					column: 26,
+				},
+			],
+			output: `
+        import { screen } from '@testing-library/dom'
+        screen.getByText(new RegExp('hogg', ''))`,
+		},
+		{
+			code: `
+        import { screen } from '@testing-library/dom'
+        screen.findByRole('button', {name: new RegExp('hello', 'gi')})`,
+			errors: [
+				{
+					messageId: 'noGlobalRegExpFlagInQuery',
+					line: 3,
+					column: 44,
+				},
+			],
+			output: `
+        import { screen } from '@testing-library/dom'
+        screen.findByRole('button', {name: new RegExp('hello', 'i')})`,
+		},
+		{
+			code: `
+			const countRegExp = new RegExp('count', 'gm')
+			expect(screen.getByText(countRegExp)).toBeInTheDocument()`,
+			errors: [
+				{
+					messageId: 'noGlobalRegExpFlagInQuery',
+					line: 3,
+					column: 28,
+				},
+			],
+			output: `
+			const countRegExp = new RegExp('count', 'm')
+			expect(screen.getByText(countRegExp)).toBeInTheDocument()`,
 		},
 	],
 });
