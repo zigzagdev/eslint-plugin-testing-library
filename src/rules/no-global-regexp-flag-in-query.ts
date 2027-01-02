@@ -8,6 +8,7 @@ import {
 	isObjectExpression,
 	getDeepestIdentifierNode,
 	isLiteral,
+	isNewExpression,
 } from '../node-utils';
 
 import type { TSESTree } from '@typescript-eslint/utils';
@@ -41,35 +42,62 @@ export default createTestingLibraryRule<Options, MessageIds>({
 	defaultOptions: [],
 	create(context, _, helpers) {
 		/**
+		 * Gets the node containing the global flag of a RegExp, and the text to replace
+		 * it with to remove the flag. It supports both `/foo/g` and `new RegExp('foo', 'g')`.
+		 */
+		function getGlobalFlagReplacement(
+			node: TSESTree.Node | null | undefined
+		): { node: TSESTree.Node; text: string } | null {
+			if (
+				isLiteral(node) &&
+				'regex' in node &&
+				node.regex.flags.includes('g')
+			) {
+				const splitter = node.raw.lastIndexOf('/');
+				const raw = node.raw.substring(0, splitter);
+				const flags = node.raw.substring(splitter + 1);
+
+				return { node, text: `${raw}/${flags.replace('g', '')}` };
+			}
+
+			if (
+				isNewExpression(node) &&
+				ASTUtils.isIdentifier(node.callee) &&
+				node.callee.name === 'RegExp'
+			) {
+				const flagsNode = node.arguments[1];
+
+				if (
+					isLiteral(flagsNode) &&
+					typeof flagsNode.value === 'string' &&
+					flagsNode.value.includes('g')
+				) {
+					return { node: flagsNode, text: flagsNode.raw.replace('g', '') };
+				}
+			}
+
+			return null;
+		}
+
+		/**
 		 * Checks if node is reportable (has a regex that contains 'g') and if it is, reports it with `context.report()`.
 		 *
-		 * @param literalNode Literal node under to be
-		 * @returns {Boolean} indicatinf if literal was reported
+		 * @param node Node to be checked
+		 * @returns {Boolean} indicating if the node was reported
 		 */
-		function reportLiteralWithRegex(literalNode: TSESTree.Node) {
-			if (
-				isLiteral(literalNode) &&
-				'regex' in literalNode &&
-				literalNode.regex.flags.includes('g')
-			) {
-				context.report({
-					node: literalNode,
-					messageId: 'noGlobalRegExpFlagInQuery',
-					fix(fixer) {
-						const splitter = literalNode.raw.lastIndexOf('/');
-						const raw = literalNode.raw.substring(0, splitter);
-						const flags = literalNode.raw.substring(splitter + 1);
-						const flagsWithoutGlobal = flags.replace('g', '');
+		function reportGlobalRegex(node: TSESTree.Node) {
+			const replacement = getGlobalFlagReplacement(node);
 
-						return fixer.replaceText(
-							literalNode,
-							`${raw}/${flagsWithoutGlobal}`
-						);
-					},
-				});
-				return true;
+			if (!replacement) {
+				return false;
 			}
-			return false;
+
+			context.report({
+				node,
+				messageId: 'noGlobalRegExpFlagInQuery',
+				fix: (fixer) => fixer.replaceText(replacement.node, replacement.text),
+			});
+			return true;
 		}
 
 		function getArguments(identifierNode: TSESTree.Identifier) {
@@ -85,7 +113,7 @@ export default createTestingLibraryRule<Options, MessageIds>({
 			return [];
 		}
 
-		// Helper array to store variable nodes that have a literal with regex
+		// Helper array to store variable nodes that have a regex
 		// e.g. `const countRegExp = /count/gi` will be store here
 		const variableNodesWithRegexs: TSESTree.VariableDeclarator[] = [];
 
@@ -109,9 +137,7 @@ export default createTestingLibraryRule<Options, MessageIds>({
 			VariableDeclarator(node: TSESTree.Node) {
 				if (
 					ASTUtils.isVariableDeclarator(node) &&
-					isLiteral(node.init) &&
-					'regex' in node.init &&
-					node.init.regex.flags.includes('g')
+					getGlobalFlagReplacement(node.init)
 				) {
 					variableNodesWithRegexs.push(node);
 				}
@@ -125,7 +151,7 @@ export default createTestingLibraryRule<Options, MessageIds>({
 				const [firstArg, secondArg] = getArguments(identifierNode);
 
 				const firstArgumentHasError = firstArg
-					? reportLiteralWithRegex(firstArg)
+					? reportGlobalRegex(firstArg)
 					: false;
 				if (firstArgumentHasError) {
 					return;
@@ -140,25 +166,13 @@ export default createTestingLibraryRule<Options, MessageIds>({
 							node: firstArg,
 							messageId: 'noGlobalRegExpFlagInQuery',
 							fix(fixer) {
-								if (
-									ASTUtils.isVariableDeclarator(regexVariableNode) &&
-									isLiteral(regexVariableNode.init) &&
-									'regex' in regexVariableNode.init &&
-									regexVariableNode.init.regex.flags.includes('g')
-								) {
-									const splitter = regexVariableNode.init.raw.lastIndexOf('/');
-									const raw = regexVariableNode.init.raw.substring(0, splitter);
-									const flags = regexVariableNode.init.raw.substring(
-										splitter + 1
-									);
-									const flagsWithoutGlobal = flags.replace('g', '');
+								const replacement = getGlobalFlagReplacement(
+									regexVariableNode.init
+								);
 
-									return fixer.replaceText(
-										regexVariableNode.init,
-										`${raw}/${flagsWithoutGlobal}`
-									);
-								}
-								return null;
+								return replacement
+									? fixer.replaceText(replacement.node, replacement.text)
+									: null;
 							},
 						});
 					}
@@ -169,12 +183,11 @@ export default createTestingLibraryRule<Options, MessageIds>({
 						(p) =>
 							isProperty(p) &&
 							ASTUtils.isIdentifier(p.key) &&
-							p.key.name === 'name' &&
-							isLiteral(p.value)
+							p.key.name === 'name'
 					) as TSESTree.Property | undefined;
 
 					if (namePropertyNode) {
-						reportLiteralWithRegex(namePropertyNode.value);
+						reportGlobalRegex(namePropertyNode.value);
 					}
 				}
 			},
